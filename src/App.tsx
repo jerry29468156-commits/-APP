@@ -85,6 +85,7 @@ import { FoodPresetsView } from './components/FoodPresetsView';
 import { PlansView } from './components/PlansView';
 import { TrendsView } from './components/TrendsView';
 import { SettingsModal } from './components/SettingsModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 
 interface ConfirmDialogState {
   title: string;
@@ -1358,13 +1359,21 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('daily')}
-            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            飲食與體重追蹤
+            <img
+              src="./pwa-192x192.png"
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="h-7 w-7 rounded-lg shrink-0"
+            />
+            <span>飲食與體重追蹤</span>
           </button>
 
           {/* Zone 3: Utility Controls (stay on top row alongside Brand on < lg) */}
           <div className="flex items-center gap-1.5 shrink-0 lg:order-3">
+            <PWAInstallButton />
             {!needsAuth && (
               <button
                 type="button"
