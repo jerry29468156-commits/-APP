@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
   ChevronDown,
   ChevronUp,
   RefreshCw,
@@ -15,6 +16,17 @@ import {
   validateMacroFields,
   validateMultiplier,
 } from '../utils/dateAndMath';
+import { CategorySelector } from './CategorySelector';
+
+type QuickSortKey =
+  | 'default'
+  | 'name_asc'
+  | 'category_asc'
+  | 'kcal_asc'
+  | 'kcal_desc'
+  | 'protein_desc'
+  | 'carbs_asc'
+  | 'fat_asc';
 
 const QUICK_MULTS = [0.5, 1, 1.5, 2];
 
@@ -56,6 +68,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | 'menu' | 'single'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<QuickSortKey>('default');
   const [multipliers, setMultipliers] = useState<Record<string, string>>({});
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     {}
@@ -84,7 +97,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
 
   const filteredPresets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return presets.filter((p) => {
+    const list = presets.filter((p) => {
       if (typeFilter !== 'all' && p.type !== typeFilter) return false;
       if (categoryFilter !== 'ALL' && p.category.trim() !== categoryFilter) {
         return false;
@@ -95,7 +108,35 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
       }
       return true;
     });
-  }, [presets, typeFilter, categoryFilter, searchQuery]);
+
+    if (sortBy === 'default') return list;
+
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case 'name_asc':
+          return a.name.localeCompare(b.name, 'zh-Hant');
+        case 'category_asc': {
+          const catCmp = (a.category || '未分類').localeCompare(
+            b.category || '未分類',
+            'zh-Hant'
+          );
+          return catCmp !== 0 ? catCmp : a.name.localeCompare(b.name, 'zh-Hant');
+        }
+        case 'kcal_asc':
+          return a.kcal - b.kcal;
+        case 'kcal_desc':
+          return b.kcal - a.kcal;
+        case 'protein_desc':
+          return b.protein - a.protein;
+        case 'carbs_asc':
+          return a.carbs - b.carbs;
+        case 'fat_asc':
+          return a.fat - b.fat;
+        default:
+          return 0;
+      }
+    });
+  }, [presets, typeFilter, categoryFilter, searchQuery, sortBy]);
 
   const getMultiplierStr = (id: string) => multipliers[id] ?? '1';
 
@@ -227,9 +268,29 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
         </div>
 
         {panelMode === 'quick' && (
-          <span className="num text-xs text-slate-500">
-            顯示 {filteredPresets.length} / {presets.length} 項
-          </span>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="num text-xs text-slate-500 whitespace-nowrap">
+              顯示 {filteredPresets.length} / {presets.length} 項
+            </span>
+            <div className="flex items-center gap-1 min-w-0">
+              <ArrowUpDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as QuickSortKey)}
+                aria-label="常用快選排序方式"
+                className="min-h-[36px] max-w-full rounded-lg border border-slate-200 bg-slate-50/70 px-2 text-xs font-medium text-slate-800 focus:bg-white focus:border-slate-900 focus:outline-none"
+              >
+                <option value="default">預設順序</option>
+                <option value="name_asc">名稱（筆畫／A→Z）</option>
+                <option value="category_asc">分類</option>
+                <option value="kcal_asc">熱量（低 → 高）</option>
+                <option value="kcal_desc">熱量（高 → 低）</option>
+                <option value="protein_desc">蛋白質（高 → 低）</option>
+                <option value="carbs_asc">碳水（低 → 高）</option>
+                <option value="fat_asc">脂肪（低 → 高）</option>
+              </select>
+            </div>
+          </div>
         )}
       </div>
 
@@ -513,6 +574,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
                         })}
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0.1"
                           max="10"
@@ -595,6 +657,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0.1"
                   max="10"
@@ -613,6 +676,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={manualKcal}
@@ -628,6 +692,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={manualProtein}
@@ -642,6 +707,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={manualCarbs}
@@ -656,6 +722,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={manualFat}
@@ -682,14 +749,14 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
             {saveToPresets && (
               <div className="min-w-0">
                 <label className="block text-xs text-slate-600 mb-1">
-                  分類標籤
+                  分類標籤（可直接點選已有分類或輸入新分類）
                 </label>
-                <input
-                  type="text"
+                <CategorySelector
                   value={manualCategory}
-                  onChange={(e) => setManualCategory(e.target.value)}
+                  onChange={setManualCategory}
+                  existingCategories={categories}
                   placeholder="例如：超商、蛋白質、主食、飲品"
-                  className="w-full min-w-0 min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  compact
                 />
               </div>
             )}

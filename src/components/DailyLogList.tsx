@@ -430,6 +430,7 @@ const EditLogModal: React.FC<EditLogModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0.1"
                 max="10"
@@ -458,6 +459,7 @@ const EditLogModal: React.FC<EditLogModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={kcalStr}
@@ -471,6 +473,7 @@ const EditLogModal: React.FC<EditLogModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={proteinStr}
@@ -486,6 +489,7 @@ const EditLogModal: React.FC<EditLogModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={carbsStr}
@@ -501,6 +505,7 @@ const EditLogModal: React.FC<EditLogModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="0"
                 value={fatStr}

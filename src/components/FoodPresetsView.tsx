@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
   ChevronDown,
   ChevronUp,
   Pencil,
@@ -24,6 +25,17 @@ import {
   validateMacroFields,
   validateMultiplier,
 } from '../utils/dateAndMath';
+import { CategorySelector } from './CategorySelector';
+
+type PresetSortKey =
+  | 'default'
+  | 'name_asc'
+  | 'category_asc'
+  | 'kcal_asc'
+  | 'kcal_desc'
+  | 'protein_desc'
+  | 'carbs_asc'
+  | 'fat_asc';
 
 interface FoodPresetsViewProps {
   presets: FoodPreset[];
@@ -61,10 +73,11 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
   const [selectedSingleToAdd, setSelectedSingleToAdd] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  // List filter state
+  // List filter & sort state
   const [typeFilter, setTypeFilter] = useState<'all' | 'menu' | 'single'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<PresetSortKey>('default');
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     {}
   );
@@ -100,7 +113,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
 
   const filteredPresets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return presets.filter((p) => {
+    const list = presets.filter((p) => {
       if (typeFilter !== 'all' && p.type !== typeFilter) return false;
       if (categoryFilter !== 'ALL' && p.category.trim() !== categoryFilter) {
         return false;
@@ -111,7 +124,35 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
       }
       return true;
     });
-  }, [presets, typeFilter, categoryFilter, searchQuery]);
+
+    if (sortBy === 'default') return list;
+
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case 'name_asc':
+          return a.name.localeCompare(b.name, 'zh-Hant');
+        case 'category_asc': {
+          const catCmp = (a.category || '未分類').localeCompare(
+            b.category || '未分類',
+            'zh-Hant'
+          );
+          return catCmp !== 0 ? catCmp : a.name.localeCompare(b.name, 'zh-Hant');
+        }
+        case 'kcal_asc':
+          return a.kcal - b.kcal;
+        case 'kcal_desc':
+          return b.kcal - a.kcal;
+        case 'protein_desc':
+          return b.protein - a.protein;
+        case 'carbs_asc':
+          return a.carbs - b.carbs;
+        case 'fat_asc':
+          return a.fat - b.fat;
+        default:
+          return 0;
+      }
+    });
+  }, [presets, typeFilter, categoryFilter, searchQuery, sortBy]);
 
   const validMenuRefs: MenuItemRef[] = menuItems
     .map((m) => ({ preset_id: m.preset_id, qty: Number(m.qtyStr) }))
@@ -315,20 +356,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                 />
               </div>
 
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  分類標籤
-                </label>
-                <input
-                  type="text"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  placeholder="例如：超商、蛋白質、主食"
-                  className="w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                />
-              </div>
-
-              <div className="min-w-0">
+              <div className="sm:col-span-2 min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   基準單位說明
                 </label>
@@ -338,6 +366,18 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                   onChange={(e) => setUnitLabel(e.target.value)}
                   placeholder={formType === 'menu' ? '1組套餐' : '1份 (100g)'}
                   className="w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 min-w-0">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  分類標籤（可直接點選已有分類或輸入新分類）
+                </label>
+                <CategorySelector
+                  value={category}
+                  onChange={setCategory}
+                  existingCategories={categories}
+                  placeholder="例如：超商、蛋白質、主食"
                 />
               </div>
             </div>
@@ -350,6 +390,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     min="0"
                     value={kcalStr}
@@ -365,6 +406,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     min="0"
                     value={proteinStr}
@@ -379,6 +421,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     min="0"
                     value={carbsStr}
@@ -393,6 +436,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     min="0"
                     value={fatStr}
@@ -463,6 +507,7 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
                             </label>
                             <input
                               type="number"
+                              inputMode="decimal"
                               step="0.1"
                               min="0.1"
                               max="10"
@@ -532,13 +577,34 @@ export const FoodPresetsView: React.FC<FoodPresetsViewProps> = ({
 
         {/* Right: Full Preset Management List */}
         <section className="lg:col-span-7 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">
-              常用食物庫列表
-            </h2>
-            <span className="num text-xs text-slate-500">
-              顯示 {filteredPresets.length} / 共 {presets.length} 筆
-            </span>
+          <div className="px-4 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-baseline gap-2 min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900">
+                常用食物庫列表
+              </h2>
+              <span className="num text-xs text-slate-500">
+                顯示 {filteredPresets.length} / 共 {presets.length} 筆
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 min-w-0">
+              <ArrowUpDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as PresetSortKey)}
+                aria-label="食材庫排序方式"
+                className="min-h-[38px] max-w-full rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-800 focus:bg-white focus:border-slate-900 focus:outline-none"
+              >
+                <option value="default">排序：預設順序</option>
+                <option value="name_asc">排序：名稱（筆畫／A→Z）</option>
+                <option value="category_asc">排序：分類</option>
+                <option value="kcal_asc">排序：熱量（低 → 高）</option>
+                <option value="kcal_desc">排序：熱量（高 → 低）</option>
+                <option value="protein_desc">排序：蛋白質（高 → 低）</option>
+                <option value="carbs_asc">排序：碳水（低 → 高）</option>
+                <option value="fat_asc">排序：脂肪（低 → 高）</option>
+              </select>
+            </div>
           </div>
 
           <div className="p-4 space-y-3.5">

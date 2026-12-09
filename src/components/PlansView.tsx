@@ -422,6 +422,7 @@ const PlanFormModal: React.FC<PlanFormModalProps> = ({
                 </span>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0"
                   value={minVal}
@@ -432,6 +433,7 @@ const PlanFormModal: React.FC<PlanFormModalProps> = ({
                 />
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0.1"
                   value={maxVal}
@@ -450,6 +452,7 @@ const PlanFormModal: React.FC<PlanFormModalProps> = ({
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.1"
               min="20"
               max="300"

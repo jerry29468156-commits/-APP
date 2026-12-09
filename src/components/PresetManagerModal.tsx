@@ -10,6 +10,7 @@ import {
   validateMacroFields,
   validateMultiplier,
 } from '../utils/dateAndMath';
+import { CategorySelector } from './CategorySelector';
 
 interface PresetManagerModalProps {
   open: boolean;
@@ -59,6 +60,14 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
     if (!editingPreset || editingPreset.type !== 'single') return [];
     return findReferencingMenus(editingPreset.preset_id, allPresets);
   }, [editingPreset, allPresets]);
+
+  const existingCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of allPresets) {
+      if (p.category.trim()) set.add(p.category.trim());
+    }
+    return Array.from(set).sort();
+  }, [allPresets]);
 
   useEffect(() => {
     if (!open) return;
@@ -311,19 +320,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                 required
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                分類標籤
-              </label>
-              <input
-                type="text"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="例如：超商、蛋白質、主食"
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-            <div>
+            <div className="sm:col-span-2 min-w-0">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 單位說明
               </label>
@@ -332,64 +329,79 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                 value={unitLabel}
                 onChange={(e) => setUnitLabel(e.target.value)}
                 placeholder={type === 'menu' ? '1組套餐' : '1份 (100g)'}
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2 min-w-0">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                分類標籤（可直接點選已有分類或輸入新分類）
+              </label>
+              <CategorySelector
+                value={category}
+                onChange={setCategory}
+                existingCategories={existingCategories}
+                placeholder="例如：超商、蛋白質、主食"
               />
             </div>
           </div>
 
           {type === 'single' ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   熱量 (kcal) *
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0"
                   value={kcalStr}
                   onChange={(e) => setKcalStr(e.target.value)}
                   required
-                  className="num w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="num w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   蛋白質 (g)
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0"
                   value={proteinStr}
                   onChange={(e) => setProteinStr(e.target.value)}
-                  className="num w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="num w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   碳水 (g)
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0"
                   value={carbsStr}
                   onChange={(e) => setCarbsStr(e.target.value)}
-                  className="num w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="num w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   脂肪 (g)
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   min="0"
                   value={fatStr}
                   onChange={(e) => setFatStr(e.target.value)}
-                  className="num w-full min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="num w-full min-w-0 min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
               </div>
             </div>
@@ -450,6 +462,7 @@ export const PresetManagerModal: React.FC<PresetManagerModalProps> = ({
                           <label className="text-[11px] text-slate-500">數量</label>
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="0.1"
                             min="0.1"
                             max="10"

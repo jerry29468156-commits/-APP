@@ -372,6 +372,7 @@ export const MobileStickySummary: React.FC<MobileStickySummaryProps> = ({
             <div className="flex items-center gap-2 min-w-0">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min="20"
                 max="300"
