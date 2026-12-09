@@ -1,0 +1,6 @@
+{
+  "summary":  "依最新嚴格規格修訂之實作計畫：涵蓋純標題初始化（不寫範例資料）與嚴格標題比對、Asia/Taipei 日期規範、HTTP 401 全分頁待重試佇列、Daily_Log 11 欄快照與除零防護重算、Food_Presets JSON 菜單結構與級聯更新／刪除防護、Daily_Summary 雙觸發建列與 INDIRECT 動態公式、計畫無重疊驗證、趨勢圖斷線與分段目標線、系統中文字體及 15 項驗收標準。",
+  "updatedAt":  "2026-12-09T03:31:53.025340090Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
