@@ -1,5 +1,6 @@
 import {
   DAILY_LOG_HEADERS,
+  DAILY_LOG_LEGACY_11_HEADERS,
   DAILY_LOG_LEGACY_9_HEADERS,
   DAILY_SUMMARY_HEADERS,
   FOOD_PRESETS_HEADERS,
@@ -385,6 +386,7 @@ export async function inspectAndInitSpreadsheet(
   const emptyHeaderSheets: string[] = [];
   const mismatches: SheetHeaderMismatch[] = [];
   let dailyLogNeedsUpgradeCheck = false;
+  let dailyLogNeedsMealColCheck = false;
 
   for (const name of existingRequired) {
     const rows = existingHeadersMap.get(`${name}!A1:Z1`) ?? [];
@@ -412,8 +414,15 @@ export async function inspectAndInitSpreadsheet(
     }
 
     if (diffs.length > 0) {
-      // Check if Daily_Log matches legacy 9-column schema
+      // Check if Daily_Log matches legacy 11-column schema (L1 blank) or legacy 9-column schema
       if (name === SHEET_NAMES.DAILY_LOG) {
+        const matchesLegacy11 =
+          DAILY_LOG_LEGACY_11_HEADERS.every((h, idx) => (row1[idx] ?? '') === h) &&
+          (row1[11] ?? '') === '';
+        if (matchesLegacy11) {
+          dailyLogNeedsMealColCheck = true;
+          continue;
+        }
         const matchesLegacy9 = DAILY_LOG_LEGACY_9_HEADERS.every(
           (h, idx) => (row1[idx] ?? '') === h
         );
@@ -435,20 +444,63 @@ export async function inspectAndInitSpreadsheet(
     };
   }
 
-  // Handle legacy 9-column Daily_Log check
-  if (dailyLogNeedsUpgradeCheck) {
-    const jkValues = await getValues(
+  // Seamlessly add Column L ('meal_type') on existing 11-column Daily_Log when L column is empty
+  if (dailyLogNeedsMealColCheck) {
+    const colLValues = await getValues(
       accessToken,
       spreadsheetId,
-      `${SHEET_NAMES.DAILY_LOG}!J:K`
+      `${SHEET_NAMES.DAILY_LOG}!L:L`
     );
     const occupiedCells: Array<{ cell: string; value: string }> = [];
-    jkValues.forEach((row, rIdx) => {
-      for (let cIdx = 0; cIdx < 2; cIdx++) {
+    colLValues.forEach((row, rIdx) => {
+      const val = toStr(row?.[0]);
+      if (val !== '') {
+        occupiedCells.push({
+          cell: `L${rIdx + 1}`,
+          value: val,
+        });
+      }
+    });
+
+    if (occupiedCells.length > 0) {
+      return {
+        status: 'upgrade_blocked',
+        spreadsheetTitle,
+        blockInfo: { occupiedCells },
+      };
+    }
+
+    await sheetsFetch(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${encodeURIComponent(
+        `${SHEET_NAMES.DAILY_LOG}!L1:L1`
+      )}?valueInputOption=RAW`,
+      accessToken,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: [['meal_type']],
+        }),
+      }
+    );
+  }
+
+  // Handle legacy 9-column Daily_Log check
+  if (dailyLogNeedsUpgradeCheck) {
+    const jklValues = await getValues(
+      accessToken,
+      spreadsheetId,
+      `${SHEET_NAMES.DAILY_LOG}!J:L`
+    );
+    const occupiedCells: Array<{ cell: string; value: string }> = [];
+    const colLetters = ['J', 'K', 'L'];
+    jklValues.forEach((row, rIdx) => {
+      for (let cIdx = 0; cIdx < 3; cIdx++) {
         const val = toStr(row?.[cIdx]);
         if (val !== '') {
           occupiedCells.push({
-            cell: `${cIdx === 0 ? 'J' : 'K'}${rIdx + 1}`,
+            cell: `${colLetters[cIdx]}${rIdx + 1}`,
             value: val,
           });
         }
@@ -574,16 +626,16 @@ export async function executeDailyLog9To11Upgrade(
   accessToken: string,
   spreadsheetId: string
 ): Promise<number> {
-  const jkValues = await getValues(
+  const jklValues = await getValues(
     accessToken,
     spreadsheetId,
-    `${SHEET_NAMES.DAILY_LOG}!J:K`
+    `${SHEET_NAMES.DAILY_LOG}!J:L`
   );
-  for (let rIdx = 0; rIdx < jkValues.length; rIdx++) {
-    const row = jkValues[rIdx] ?? [];
-    if (toStr(row[0]) !== '' || toStr(row[1]) !== '') {
+  for (let rIdx = 0; rIdx < jklValues.length; rIdx++) {
+    const row = jklValues[rIdx] ?? [];
+    if (toStr(row[0]) !== '' || toStr(row[1]) !== '' || toStr(row[2]) !== '') {
       throw new BusinessRuleError(
-        `升級中止：Daily_Log 的 J:K 欄（第 ${rIdx + 1} 列）已偵測到非空白內容，請先右移自訂欄位。`
+        `升級中止：Daily_Log 的 J:L 欄（第 ${rIdx + 1} 列）已偵測到非空白內容，請先右移自訂欄位。`
       );
     }
   }
@@ -596,8 +648,8 @@ export async function executeDailyLog9To11Upgrade(
 
   const updates: Array<{ range: string; values: unknown[][] }> = [
     {
-      range: `${SHEET_NAMES.DAILY_LOG}!J1:K1`,
-      values: [['preset_id', 'multiplier']],
+      range: `${SHEET_NAMES.DAILY_LOG}!J1:L1`,
+      values: [['preset_id', 'multiplier', 'meal_type']],
     },
   ];
 
@@ -607,8 +659,8 @@ export async function executeDailyLog9To11Upgrade(
     if (hasContent) {
       const sheetRow = idx + 2;
       updates.push({
-        range: `${SHEET_NAMES.DAILY_LOG}!J${sheetRow}:K${sheetRow}`,
-        values: [['', 1]],
+        range: `${SHEET_NAMES.DAILY_LOG}!J${sheetRow}:L${sheetRow}`,
+        values: [['', 1, '']],
       });
       upgradedRows++;
     }
@@ -703,6 +755,7 @@ function parseLogRow(
     fat: toNum(row[8]),
     preset_id: toStr(row[9]),
     multiplier,
+    meal_type: toStr(row[11]),
   };
 }
 
@@ -760,7 +813,7 @@ export async function loadAllSpreadsheetData(
 ): Promise<SpreadsheetData> {
   const ranges = [
     `${SHEET_NAMES.TARGETS_PLAN}!A2:M`,
-    `${SHEET_NAMES.DAILY_LOG}!A2:K`,
+    `${SHEET_NAMES.DAILY_LOG}!A2:L`,
     `${SHEET_NAMES.FOOD_PRESETS}!A2:J`,
     `${SHEET_NAMES.DAILY_SUMMARY}!A2:F`,
   ];
@@ -807,7 +860,8 @@ function logRowsEqual(a: DailyLogEntry, b: DailyLogEntry): boolean {
     round1(a.carbs) === round1(b.carbs) &&
     round1(a.fat) === round1(b.fat) &&
     a.preset_id === b.preset_id &&
-    round1(a.multiplier) === round1(b.multiplier)
+    round1(a.multiplier) === round1(b.multiplier) &&
+    (a.meal_type || '') === (b.meal_type || '')
   );
 }
 
@@ -860,6 +914,7 @@ function logToSheetRow(entry: DailyLogEntry): unknown[] {
     round1(entry.fat),
     entry.preset_id,
     round1(entry.multiplier),
+    entry.meal_type || '',
   ];
 }
 
@@ -983,7 +1038,7 @@ export async function addDailyLogEntry(
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(
     spreadsheetId
   )}/values/${encodeURIComponent(
-    `${SHEET_NAMES.DAILY_LOG}!A:K`
+    `${SHEET_NAMES.DAILY_LOG}!A:L`
   )}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`;
 
   await sheetsFetch(url, accessToken, {
@@ -998,7 +1053,7 @@ export async function addDailyLogEntry(
 }
 
 /**
- * Update Daily_Log row by dynamic record_id lookup, exact A{row}:K{row} range, and conflict check.
+ * Update Daily_Log row by dynamic record_id lookup, exact A{row}:L{row} range, and conflict check.
  */
 export async function updateDailyLogEntry(
   accessToken: string,
@@ -1010,7 +1065,7 @@ export async function updateDailyLogEntry(
   const rows = await getValues(
     accessToken,
     spreadsheetId,
-    `${SHEET_NAMES.DAILY_LOG}!A2:K`
+    `${SHEET_NAMES.DAILY_LOG}!A2:L`
   );
   const idx = rows.findIndex((r) => toStr(r?.[0]) === updated.record_id);
   if (idx === -1) {
@@ -1036,7 +1091,7 @@ export async function updateDailyLogEntry(
   }
 
   const sheetRow = idx + 2;
-  const range = `${SHEET_NAMES.DAILY_LOG}!A${sheetRow}:K${sheetRow}`;
+  const range = `${SHEET_NAMES.DAILY_LOG}!A${sheetRow}:L${sheetRow}`;
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(
     spreadsheetId
   )}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
@@ -1064,7 +1119,7 @@ export async function deleteDailyLogEntry(
   const rows = await getValues(
     accessToken,
     spreadsheetId,
-    `${SHEET_NAMES.DAILY_LOG}!A2:K`
+    `${SHEET_NAMES.DAILY_LOG}!A2:L`
   );
   const idx = rows.findIndex((r) => toStr(r?.[0]) === recordId);
   if (idx === -1) {

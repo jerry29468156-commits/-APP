@@ -879,7 +879,8 @@ export default function App() {
   // 1. Add Log from Food Preset (with >3000 kcal secondary confirmation)
   const handleAddFromPreset = async (
     preset: FoodPreset,
-    multiplier: number
+    multiplier: number,
+    mealType: string
   ): Promise<boolean> => {
     const scaled = scaleMacros(preset, multiplier);
     const entry: DailyLogEntry = {
@@ -894,6 +895,7 @@ export default function App() {
       fat: scaled.fat,
       preset_id: preset.preset_id,
       multiplier,
+      meal_type: mealType,
     };
 
     const run = () =>
@@ -902,7 +904,7 @@ export default function App() {
           id: generateUniqueId('rec'),
           createdAt: Date.now(),
           kind: 'add_log',
-          label: `新增紀錄 ${entry.item_name}`,
+          label: `新增${mealType ? `${mealType}` : ''}紀錄 ${entry.item_name}`,
           entry,
         },
         `add_preset_${preset.preset_id}`
@@ -950,6 +952,7 @@ export default function App() {
       fat: round1(payload.fat),
       preset_id: '',
       multiplier: round1(payload.multiplier),
+      meal_type: payload.meal_type,
     };
 
     const run = async (): Promise<boolean> => {
@@ -958,7 +961,7 @@ export default function App() {
           id: generateUniqueId('rec'),
           createdAt: Date.now(),
           kind: 'add_log',
-          label: `新增手動紀錄 ${entry.item_name}`,
+          label: `新增${payload.meal_type ? `${payload.meal_type}` : ''}手動紀錄 ${entry.item_name}`,
           entry,
         },
         'add_manual'
@@ -1033,7 +1036,7 @@ export default function App() {
       description: `確定要修改 ${updated.date} 的「${original.item_name}」嗎？`,
       details: [
         ...extraWarn,
-        `更新後：${updated.item_name} · ${updated.portion}（倍率 ${updated.multiplier}x）`,
+        `更新後：${updated.meal_type ? `[${updated.meal_type}] ` : ''}${updated.item_name} · ${updated.portion}（倍率 ${updated.multiplier}x）`,
         `營養素：${formatNum(updated.kcal, true)} kcal / 蛋 ${formatNum(
           updated.protein,
           true
@@ -1066,7 +1069,7 @@ export default function App() {
       title: '確認刪除飲食紀錄',
       description: `確定要從試算表中永久刪除「${entry.item_name}」嗎？此操作無法復原。`,
       details: [
-        `日期與時間：${entry.date} ${entry.time}`,
+        `日期與時間：${entry.date} ${entry.time}${entry.meal_type ? ` · ${entry.meal_type}` : ''}`,
         `份量與熱量：${entry.portion} · ${formatNum(entry.kcal, true)} kcal`,
       ],
       confirmLabel: '確認刪除',

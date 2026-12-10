@@ -29,7 +29,25 @@ export const TARGETS_PLAN_HEADERS = [
   'target_weight',
 ] as const;
 
+export const MEAL_TYPES = ['早餐', '午餐', '晚餐', '點心', '宵夜'] as const;
+export type MealType = (typeof MEAL_TYPES)[number];
+
 export const DAILY_LOG_HEADERS = [
+  'record_id',
+  'date',
+  'time',
+  'item_name',
+  'portion',
+  'kcal',
+  'protein',
+  'carbs',
+  'fat',
+  'preset_id',
+  'multiplier',
+  'meal_type',
+] as const;
+
+export const DAILY_LOG_LEGACY_11_HEADERS = [
   'record_id',
   'date',
   'time',
@@ -136,6 +154,7 @@ export interface DailyLogEntry {
   fat: number;
   preset_id: string;
   multiplier: number;
+  meal_type: string;
 }
 
 export type FoodPresetType = 'single' | 'menu';

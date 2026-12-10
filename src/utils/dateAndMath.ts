@@ -2,6 +2,7 @@ import type {
   DailyLogEntry,
   FoodPreset,
   MacroValues,
+  MealType,
   MenuEvaluation,
   MenuItemRef,
   TargetPlan,
@@ -52,6 +53,19 @@ export function getTaipeiNowHHmm(): string {
   const hh = parts.find((p) => p.type === 'hour')?.value ?? '00';
   const mm = parts.find((p) => p.type === 'minute')?.value ?? '00';
   return `${hh === '24' ? '00' : hh}:${mm}`;
+}
+
+/**
+ * Pick a sensible default meal type from current Asia/Taipei time (or supplied HH:mm).
+ */
+export function getDefaultMealTypeByTime(hhmm = getTaipeiNowHHmm()): MealType {
+  const hour = Number(hhmm.split(':')[0]);
+  if (!Number.isFinite(hour)) return '午餐';
+  if (hour >= 5 && hour < 11) return '早餐';
+  if (hour >= 11 && hour < 15) return '午餐';
+  if (hour >= 15 && hour < 17) return '點心';
+  if (hour >= 17 && hour < 21) return '晚餐';
+  return '宵夜';
 }
 
 export function isValidDateStr(value: string): boolean {

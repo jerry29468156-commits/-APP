@@ -7,10 +7,17 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import type { FoodPreset, MacroValues, MenuEvaluation } from '../types';
+import {
+  MEAL_TYPES,
+  type FoodPreset,
+  type MacroValues,
+  type MealType,
+  type MenuEvaluation,
+} from '../types';
 import {
   buildPortionLabel,
   formatNum,
+  getDefaultMealTypeByTime,
   round1,
   scaleMacros,
   validateMacroFields,
@@ -39,6 +46,7 @@ export interface ManualLogPayload {
   carbs: number;
   fat: number;
   multiplier: number;
+  meal_type: string;
   saveToPresets: boolean;
   category: string;
 }
@@ -48,7 +56,11 @@ interface QuickFoodPanelProps {
   menuEvaluations: Map<string, MenuEvaluation>;
   pendingPresetIds: Set<string>;
   submittingKey: string | null;
-  onAddFromPreset: (preset: FoodPreset, multiplier: number) => Promise<boolean>;
+  onAddFromPreset: (
+    preset: FoodPreset,
+    multiplier: number,
+    mealType: string
+  ) => Promise<boolean>;
   onAddManual: (payload: ManualLogPayload) => Promise<boolean>;
   onSyncStaleMenu: (preset: FoodPreset, computed: MacroValues) => void;
   onGoToPresets: () => void;
@@ -65,6 +77,9 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
   onGoToPresets,
 }) => {
   const [panelMode, setPanelMode] = useState<'quick' | 'manual'>('quick');
+  const [selectedMeal, setSelectedMeal] = useState<MealType>(() =>
+    getDefaultMealTypeByTime()
+  );
   const [typeFilter, setTypeFilter] = useState<'all' | 'menu' | 'single'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -180,7 +195,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
       return next;
     });
 
-    await onAddFromPreset(preset, round1(multNum));
+    await onAddFromPreset(preset, round1(multNum), selectedMeal);
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -223,6 +238,7 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
       carbs: scaled.carbs,
       fat: scaled.fat,
       multiplier: round1(mult),
+      meal_type: selectedMeal,
       saveToPresets,
       category: manualCategory.trim() || '自訂',
     });
@@ -292,6 +308,38 @@ export const QuickFoodPanel: React.FC<QuickFoodPanelProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Unified Meal Type Selector Bar (applies to both Quick Select & Manual Entry) */}
+      <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2 min-w-0">
+        <span className="text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
+          紀錄餐別
+        </span>
+        <div
+          className="flex flex-wrap items-center gap-1.5 min-w-0"
+          role="radiogroup"
+          aria-label="選擇紀錄餐別"
+        >
+          {MEAL_TYPES.map((meal) => {
+            const active = selectedMeal === meal;
+            return (
+              <button
+                key={meal}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setSelectedMeal(meal)}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                }`}
+              >
+                {meal}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {panelMode === 'quick' ? (
