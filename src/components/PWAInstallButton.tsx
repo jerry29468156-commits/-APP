@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC = () => {
                       加入 iPhone / iPad 主畫面
                     </h3>
                     <p className="text-xs text-slate-500">
-                      設定後可像原生 App 一樣全螢幕開啟
+                      加入後桌面會顯示專屬 App 圖示，點擊即可快速開啟並正常登入 Google
                     </p>
                   </div>
                 </div>

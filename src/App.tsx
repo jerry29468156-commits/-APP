@@ -49,6 +49,7 @@ import {
   getAccessToken,
   googleSignIn,
   initAuth,
+  isIOSStandalonePWA,
   logout,
 } from './services/auth';
 import {
@@ -1509,6 +1510,18 @@ export default function App() {
                 以您的個人 Google Sheets 作為唯一可信資料庫。登入後將驗證四分頁結構（Targets_Plan、Daily_Log、Food_Presets、Daily_Summary），存取權杖僅存於瀏覽器記憶體中。
               </p>
             </div>
+
+            {isIOSStandalonePWA() && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 leading-relaxed space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                  偵測到舊版 iOS 獨立視窗模式
+                </div>
+                <p>
+                  iPhone 舊版獨立全螢幕捷徑會封鎖跨網域 Google 登入驗證（出現 missing initial state 錯誤）。請先刪除桌面上舊的捷徑，用 Safari 重新開啟網址並再執行一次「加入主畫面」，即可保留 App 圖示並正常登入。
+                </p>
+              </div>
+            )}
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs space-y-1">
               <div className="text-slate-500 font-medium">目前綁定 Spreadsheet ID</div>

@@ -29,7 +29,7 @@ export default defineConfig(() => {
             '以個人 Google 試算表為唯一資料庫的跨裝置飲食與體重追蹤工具，支援上下限營養素進度、常用菜單連動與自訂區間趨勢分析。',
           theme_color: '#0f172a',
           background_color: '#0f172a',
-          display: 'standalone',
+          display: 'minimal-ui',
           start_url: './',
           scope: './',
           icons: [
