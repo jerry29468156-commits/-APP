@@ -3,6 +3,7 @@ import {
   DAILY_LOG_LEGACY_11_HEADERS,
   DAILY_LOG_LEGACY_9_HEADERS,
   DAILY_SUMMARY_HEADERS,
+  DAILY_SUMMARY_LEGACY_6_HEADERS,
   FOOD_PRESETS_HEADERS,
   SHEET_NAMES,
   TARGETS_PLAN_HEADERS,
@@ -387,6 +388,7 @@ export async function inspectAndInitSpreadsheet(
   const mismatches: SheetHeaderMismatch[] = [];
   let dailyLogNeedsUpgradeCheck = false;
   let dailyLogNeedsMealColCheck = false;
+  let dailySummaryNeedsPlanColsCheck = false;
 
   for (const name of existingRequired) {
     const rows = existingHeadersMap.get(`${name}!A1:Z1`) ?? [];
@@ -428,6 +430,19 @@ export async function inspectAndInitSpreadsheet(
         );
         if (matchesLegacy9) {
           dailyLogNeedsUpgradeCheck = true;
+          continue;
+        }
+      }
+      // Check if Daily_Summary matches legacy 6-column schema (G1:H1 blank)
+      if (name === SHEET_NAMES.DAILY_SUMMARY) {
+        const matchesLegacy6 =
+          DAILY_SUMMARY_LEGACY_6_HEADERS.every(
+            (h, idx) => (row1[idx] ?? '') === h
+          ) &&
+          (row1[6] ?? '') === '' &&
+          (row1[7] ?? '') === '';
+        if (matchesLegacy6) {
+          dailySummaryNeedsPlanColsCheck = true;
           continue;
         }
       }
@@ -481,6 +496,50 @@ export async function inspectAndInitSpreadsheet(
         method: 'PUT',
         body: JSON.stringify({
           values: [['meal_type']],
+        }),
+      }
+    );
+  }
+
+  // Seamlessly add Columns G:H ('plan_id', 'plan_name') on existing 6-column Daily_Summary when G:H are empty
+  if (dailySummaryNeedsPlanColsCheck) {
+    const ghValues = await getValues(
+      accessToken,
+      spreadsheetId,
+      `${SHEET_NAMES.DAILY_SUMMARY}!G:H`
+    );
+    const occupiedCells: Array<{ cell: string; value: string }> = [];
+    ghValues.forEach((row, rIdx) => {
+      for (let cIdx = 0; cIdx < 2; cIdx++) {
+        const val = toStr(row?.[cIdx]);
+        if (val !== '') {
+          occupiedCells.push({
+            cell: `${cIdx === 0 ? 'G' : 'H'}${rIdx + 1}`,
+            value: val,
+          });
+        }
+      }
+    });
+
+    if (occupiedCells.length > 0) {
+      return {
+        status: 'upgrade_blocked',
+        spreadsheetTitle,
+        blockInfo: { occupiedCells },
+      };
+    }
+
+    await sheetsFetch(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${encodeURIComponent(
+        `${SHEET_NAMES.DAILY_SUMMARY}!G1:H1`
+      )}?valueInputOption=RAW`,
+      accessToken,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: [['plan_id', 'plan_name']],
         }),
       }
     );
@@ -801,6 +860,8 @@ function parseSummaryRow(
     total_protein: toNullableNum(row[3]),
     total_carbs: toNullableNum(row[4]),
     total_fat: toNullableNum(row[5]),
+    plan_id: toStr(row[6]),
+    plan_name: toStr(row[7]),
   };
 }
 
@@ -815,7 +876,7 @@ export async function loadAllSpreadsheetData(
     `${SHEET_NAMES.TARGETS_PLAN}!A2:M`,
     `${SHEET_NAMES.DAILY_LOG}!A2:L`,
     `${SHEET_NAMES.FOOD_PRESETS}!A2:J`,
-    `${SHEET_NAMES.DAILY_SUMMARY}!A2:F`,
+    `${SHEET_NAMES.DAILY_SUMMARY}!A2:H`,
   ];
 
   const dataMap = await batchGetValues(accessToken, spreadsheetId, ranges);
@@ -992,26 +1053,102 @@ async function deleteSheetRowByIndex(
 export async function ensureDailySummaryRow(
   accessToken: string,
   spreadsheetId: string,
-  dateStr: string
+  dateStr: string,
+  planSnapshot?: { plan_id: string; plan_name: string } | null
+): Promise<void> {
+  const rows = await getValues(
+    accessToken,
+    spreadsheetId,
+    `${SHEET_NAMES.DAILY_SUMMARY}!A2:H`
+  );
+  const idx = rows.findIndex((r) => normalizeDateCell(r?.[0]) === dateStr);
+  if (idx !== -1) {
+    // If the existing row has no plan_id yet and we know the active plan, stamp G:H once
+    const existingPlanId = toStr(rows[idx]?.[6]);
+    if (!existingPlanId && planSnapshot?.plan_id) {
+      const sheetRow = idx + 2;
+      const range = `${SHEET_NAMES.DAILY_SUMMARY}!G${sheetRow}:H${sheetRow}`;
+      await sheetsFetch(
+        `${SHEETS_API_BASE}/${encodeURIComponent(
+          spreadsheetId
+        )}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
+        accessToken,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: [[planSnapshot.plan_id, planSnapshot.plan_name]],
+          }),
+        }
+      );
+    }
+    return;
+  }
+
+  const url = `${SHEETS_API_BASE}/${encodeURIComponent(
+    spreadsheetId
+  )}/values/${encodeURIComponent(
+    `${SHEET_NAMES.DAILY_SUMMARY}!A:H`
+  )}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`;
+
+  await sheetsFetch(url, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      values: [
+        [
+          dateStr,
+          '',
+          ...SUMMARY_FORMULAS,
+          planSnapshot?.plan_id ?? '',
+          planSnapshot?.plan_name ?? '',
+        ],
+      ],
+    }),
+  });
+}
+
+/**
+ * Persist or update the chosen execution plan (plan_id + plan_name) for a specific date in Daily_Summary.
+ */
+export async function upsertDailyPlan(
+  accessToken: string,
+  spreadsheetId: string,
+  dateStr: string,
+  planId: string,
+  planName: string
 ): Promise<void> {
   const colA = await getValues(
     accessToken,
     spreadsheetId,
     `${SHEET_NAMES.DAILY_SUMMARY}!A2:A`
   );
-  const exists = colA.some((r) => normalizeDateCell(r?.[0]) === dateStr);
-  if (exists) return;
+  const idx = colA.findIndex((r) => normalizeDateCell(r?.[0]) === dateStr);
 
+  if (idx === -1) {
+    const url = `${SHEETS_API_BASE}/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${encodeURIComponent(
+      `${SHEET_NAMES.DAILY_SUMMARY}!A:H`
+    )}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`;
+
+    await sheetsFetch(url, accessToken, {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [[dateStr, '', ...SUMMARY_FORMULAS, planId, planName]],
+      }),
+    });
+    return;
+  }
+
+  const sheetRow = idx + 2;
+  const range = `${SHEET_NAMES.DAILY_SUMMARY}!G${sheetRow}:H${sheetRow}`;
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(
     spreadsheetId
-  )}/values/${encodeURIComponent(
-    `${SHEET_NAMES.DAILY_SUMMARY}!A:F`
-  )}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`;
+  )}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
 
   await sheetsFetch(url, accessToken, {
-    method: 'POST',
+    method: 'PUT',
     body: JSON.stringify({
-      values: [[dateStr, '', ...SUMMARY_FORMULAS]],
+      values: [[planId, planName]],
     }),
   });
 }
@@ -1022,7 +1159,8 @@ export async function ensureDailySummaryRow(
 export async function addDailyLogEntry(
   accessToken: string,
   spreadsheetId: string,
-  entry: DailyLogEntry
+  entry: DailyLogEntry,
+  planSnapshot?: { plan_id: string; plan_name: string } | null
 ): Promise<{ alreadyExisted: boolean }> {
   const idCol = await getValues(
     accessToken,
@@ -1031,7 +1169,7 @@ export async function addDailyLogEntry(
   );
   const duplicate = idCol.some((r) => toStr(r?.[0]) === entry.record_id);
   if (duplicate) {
-    await ensureDailySummaryRow(accessToken, spreadsheetId, entry.date);
+    await ensureDailySummaryRow(accessToken, spreadsheetId, entry.date, planSnapshot);
     return { alreadyExisted: true };
   }
 
@@ -1048,7 +1186,7 @@ export async function addDailyLogEntry(
     }),
   });
 
-  await ensureDailySummaryRow(accessToken, spreadsheetId, entry.date);
+  await ensureDailySummaryRow(accessToken, spreadsheetId, entry.date, planSnapshot);
   return { alreadyExisted: false };
 }
 
@@ -1159,12 +1297,13 @@ export async function upsertMorningWeight(
   dateStr: string,
   weight: number,
   originalWeight: number | null,
-  forceOverwrite = false
+  forceOverwrite = false,
+  planSnapshot?: { plan_id: string; plan_name: string } | null
 ): Promise<void> {
   const rows = await getValues(
     accessToken,
     spreadsheetId,
-    `${SHEET_NAMES.DAILY_SUMMARY}!A2:B`
+    `${SHEET_NAMES.DAILY_SUMMARY}!A2:H`
   );
   const idx = rows.findIndex((r) => normalizeDateCell(r?.[0]) === dateStr);
   const roundedWeight = round1(weight);
@@ -1182,13 +1321,21 @@ export async function upsertMorningWeight(
     const url = `${SHEETS_API_BASE}/${encodeURIComponent(
       spreadsheetId
     )}/values/${encodeURIComponent(
-      `${SHEET_NAMES.DAILY_SUMMARY}!A:F`
+      `${SHEET_NAMES.DAILY_SUMMARY}!A:H`
     )}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`;
 
     await sheetsFetch(url, accessToken, {
       method: 'POST',
       body: JSON.stringify({
-        values: [[dateStr, roundedWeight, ...SUMMARY_FORMULAS]],
+        values: [
+          [
+            dateStr,
+            roundedWeight,
+            ...SUMMARY_FORMULAS,
+            planSnapshot?.plan_id ?? '',
+            planSnapshot?.plan_name ?? '',
+          ],
+        ],
       }),
     });
     return;
@@ -1208,6 +1355,33 @@ export async function upsertMorningWeight(
   }
 
   const sheetRow = idx + 2;
+  const existingPlanId = toStr(rows[idx]?.[6]);
+  if (!existingPlanId && planSnapshot?.plan_id) {
+    await sheetsFetch(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values:batchUpdate`,
+      accessToken,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            {
+              range: `${SHEET_NAMES.DAILY_SUMMARY}!B${sheetRow}:B${sheetRow}`,
+              values: [[roundedWeight]],
+            },
+            {
+              range: `${SHEET_NAMES.DAILY_SUMMARY}!G${sheetRow}:H${sheetRow}`,
+              values: [[planSnapshot.plan_id, planSnapshot.plan_name]],
+            },
+          ],
+        }),
+      }
+    );
+    return;
+  }
+
   const range = `${SHEET_NAMES.DAILY_SUMMARY}!B${sheetRow}:B${sheetRow}`;
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(
     spreadsheetId

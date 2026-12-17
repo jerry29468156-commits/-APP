@@ -68,6 +68,7 @@ import {
   updateDailyLogEntry,
   updateFoodPresetWithCascade,
   updateTargetPlan,
+  upsertDailyPlan,
   upsertMorningWeight,
 } from './services/sheetsApi';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -206,11 +207,13 @@ export default function App() {
     const presetIds = new Set<string>();
     const planIds = new Set<string>();
     const weightDates = new Set<string>();
+    const planDates = new Set<string>();
     for (const op of pendingQueue) {
       if (op.kind === 'add_log') recordIds.add(op.entry.record_id);
       else if (op.kind === 'update_log') recordIds.add(op.updated.record_id);
       else if (op.kind === 'delete_log') recordIds.add(op.recordId);
       else if (op.kind === 'upsert_weight') weightDates.add(op.date);
+      else if (op.kind === 'upsert_daily_plan') planDates.add(op.date);
       else if (op.kind === 'add_preset') presetIds.add(op.preset.preset_id);
       else if (op.kind === 'update_preset' || op.kind === 'sync_menu')
         presetIds.add(op.updated.preset_id);
@@ -219,7 +222,7 @@ export default function App() {
       else if (op.kind === 'update_plan') planIds.add(op.updated.plan_id);
       else if (op.kind === 'delete_plan') planIds.add(op.planId);
     }
-    return { recordIds, presetIds, planIds, weightDates };
+    return { recordIds, presetIds, planIds, weightDates, planDates };
   }, [pendingQueue]);
 
   // Core spreadsheet loader
@@ -255,6 +258,28 @@ export default function App() {
 
         const loaded = await loadAllSpreadsheetData(token, targetId);
         setData(loaded);
+        // Hydrate per-date plan memory from Google Sheets Daily_Summary (Single Source of Truth)
+        setSelectedPlanByDate((prev) => {
+          let changed = false;
+          const merged = { ...prev };
+          for (const s of loaded.summaries) {
+            if (s.plan_id && merged[s.date] !== s.plan_id) {
+              merged[s.date] = s.plan_id;
+              changed = true;
+            }
+          }
+          if (changed) {
+            try {
+              window.localStorage.setItem(
+                STORAGE_KEY_SELECTED_PLAN_BY_DATE,
+                JSON.stringify(merged)
+              );
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+          return changed ? merged : prev;
+        });
         setHasLoadedOnce(true);
         setTokenExpired(false);
         setNeedsAuth(false);
@@ -315,31 +340,25 @@ export default function App() {
     [data.plans]
   );
 
+  // Effective per-date plan map merges cloud Daily_Summary (authoritative) over local fallback
+  const effectiveSelectedPlanByDate = useMemo(() => {
+    const merged: Record<string, string> = { ...selectedPlanByDate };
+    for (const s of data.summaries) {
+      if (s.plan_id) {
+        merged[s.date] = s.plan_id;
+      }
+    }
+    return merged;
+  }, [selectedPlanByDate, data.summaries]);
+
   const {
     activePlan,
     matchingPlans,
     needsSelection: needsPlanSelection,
   } = useMemo(
-    () => resolvePlanForDate(data.plans, selectedDate, selectedPlanByDate),
-    [data.plans, selectedDate, selectedPlanByDate]
-  );
-
-  const handleSelectPlanForDate = useCallback(
-    (planId: string) => {
-      setSelectedPlanByDate((prev) => {
-        const next = { ...prev, [selectedDate]: planId };
-        try {
-          window.localStorage.setItem(
-            STORAGE_KEY_SELECTED_PLAN_BY_DATE,
-            JSON.stringify(next)
-          );
-        } catch {
-          // Ignore storage quota errors
-        }
-        return next;
-      });
-    },
-    [selectedDate]
+    () =>
+      resolvePlanForDate(data.plans, selectedDate, effectiveSelectedPlanByDate),
+    [data.plans, selectedDate, effectiveSelectedPlanByDate]
   );
 
   const selectedDayLogs = useMemo(() => {
@@ -394,7 +413,16 @@ export default function App() {
             (s) => s.date === op.entry.date
           );
           const summaries = hasSummary
-            ? prev.summaries
+            ? prev.summaries.map((s) =>
+                s.date === op.entry.date
+                  ? {
+                      ...s,
+                      plan_id: s.plan_id || op.planSnapshot?.plan_id || '',
+                      plan_name:
+                        s.plan_name || op.planSnapshot?.plan_name || '',
+                    }
+                  : s
+              )
             : [
                 ...prev.summaries,
                 {
@@ -404,6 +432,8 @@ export default function App() {
                   total_protein: null,
                   total_carbs: null,
                   total_fat: null,
+                  plan_id: op.planSnapshot?.plan_id ?? '',
+                  plan_name: op.planSnapshot?.plan_name ?? '',
                 },
               ];
           return { ...prev, logs, summaries };
@@ -424,7 +454,14 @@ export default function App() {
           const exists = prev.summaries.some((s) => s.date === op.date);
           const summaries = exists
             ? prev.summaries.map((s) =>
-                s.date === op.date ? { ...s, morning_weight: op.weight } : s
+                s.date === op.date
+                  ? {
+                      ...s,
+                      morning_weight: op.weight,
+                      plan_id: s.plan_id || op.planSnapshot?.plan_id || '',
+                      plan_name: s.plan_name || op.planSnapshot?.plan_name || '',
+                    }
+                  : s
               )
             : [
                 ...prev.summaries,
@@ -435,6 +472,31 @@ export default function App() {
                   total_protein: null,
                   total_carbs: null,
                   total_fat: null,
+                  plan_id: op.planSnapshot?.plan_id ?? '',
+                  plan_name: op.planSnapshot?.plan_name ?? '',
+                },
+              ];
+          return { ...prev, summaries };
+        }
+        case 'upsert_daily_plan': {
+          const exists = prev.summaries.some((s) => s.date === op.date);
+          const summaries = exists
+            ? prev.summaries.map((s) =>
+                s.date === op.date
+                  ? { ...s, plan_id: op.planId, plan_name: op.planName }
+                  : s
+              )
+            : [
+                ...prev.summaries,
+                {
+                  date: op.date,
+                  morning_weight: null,
+                  total_kcal: null,
+                  total_protein: null,
+                  total_carbs: null,
+                  total_fat: null,
+                  plan_id: op.planId,
+                  plan_name: op.planName,
                 },
               ];
           return { ...prev, summaries };
@@ -493,7 +555,12 @@ export default function App() {
     ): Promise<string> => {
       switch (op.kind) {
         case 'add_log': {
-          const res = await addDailyLogEntry(token, spreadsheetId, op.entry);
+          const res = await addDailyLogEntry(
+            token,
+            spreadsheetId,
+            op.entry,
+            op.planSnapshot
+          );
           return res.alreadyExisted
             ? `紀錄「${op.entry.item_name}」已存在（防重複略過）`
             : `已加入紀錄「${op.entry.item_name}」`;
@@ -523,9 +590,19 @@ export default function App() {
             op.date,
             op.weight,
             op.originalWeight,
-            forceOverwrite
+            forceOverwrite,
+            op.planSnapshot
           );
           return `已儲存 ${op.date} 晨間體重 ${op.weight.toFixed(1)} kg`;
+        case 'upsert_daily_plan':
+          await upsertDailyPlan(
+            token,
+            spreadsheetId,
+            op.date,
+            op.planId,
+            op.planName
+          );
+          return `已記憶 ${op.date} 執行計畫「${op.planName}」`;
         case 'add_preset':
           await addFoodPreset(token, spreadsheetId, op.preset);
           return `已新增${op.preset.type === 'menu' ? '菜單' : '單品'}「${
@@ -877,6 +954,40 @@ export default function App() {
 
   // --- Feature Handlers ---
 
+  // 0. Select & persist execution plan for selectedDate into Google Sheets Daily_Summary
+  const handleSelectPlanForDate = useCallback(
+    (planId: string) => {
+      const targetPlan = data.plans.find((p) => p.plan_id === planId);
+      setSelectedPlanByDate((prev) => {
+        const next = { ...prev, [selectedDate]: planId };
+        try {
+          window.localStorage.setItem(
+            STORAGE_KEY_SELECTED_PLAN_BY_DATE,
+            JSON.stringify(next)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+
+      if (!targetPlan) return;
+      void dispatchWriteOp(
+        {
+          id: generateUniqueId('plan'),
+          createdAt: Date.now(),
+          kind: 'upsert_daily_plan',
+          label: `記憶 ${selectedDate} 計畫 ${targetPlan.phase_name}`,
+          date: selectedDate,
+          planId: targetPlan.plan_id,
+          planName: targetPlan.phase_name,
+        },
+        `daily_plan_${selectedDate}`
+      );
+    },
+    [data.plans, dispatchWriteOp, selectedDate]
+  );
+
   // 1. Add Log from Food Preset (with >3000 kcal secondary confirmation)
   const handleAddFromPreset = async (
     preset: FoodPreset,
@@ -899,6 +1010,10 @@ export default function App() {
       meal_type: mealType,
     };
 
+    const planSnapshot = activePlan
+      ? { plan_id: activePlan.plan_id, plan_name: activePlan.phase_name }
+      : null;
+
     const run = () =>
       dispatchWriteOp(
         {
@@ -907,6 +1022,7 @@ export default function App() {
           kind: 'add_log',
           label: `新增${mealType ? `${mealType}` : ''}紀錄 ${entry.item_name}`,
           entry,
+          planSnapshot,
         },
         `add_preset_${preset.preset_id}`
       );
@@ -956,6 +1072,10 @@ export default function App() {
       meal_type: payload.meal_type,
     };
 
+    const planSnapshot = activePlan
+      ? { plan_id: activePlan.plan_id, plan_name: activePlan.phase_name }
+      : null;
+
     const run = async (): Promise<boolean> => {
       const ok = await dispatchWriteOp(
         {
@@ -964,6 +1084,7 @@ export default function App() {
           kind: 'add_log',
           label: `新增${payload.meal_type ? `${payload.meal_type}` : ''}手動紀錄 ${entry.item_name}`,
           entry,
+          planSnapshot,
         },
         'add_manual'
       );
@@ -1102,6 +1223,10 @@ export default function App() {
     }
     const rounded = round1(val);
 
+    const planSnapshot = activePlan
+      ? { plan_id: activePlan.plan_id, plan_name: activePlan.phase_name }
+      : null;
+
     const run = async () => {
       await dispatchWriteOp(
         {
@@ -1112,6 +1237,7 @@ export default function App() {
           date: selectedDate,
           weight: rounded,
           originalWeight: savedMorningWeight,
+          planSnapshot,
         },
         `weight_${selectedDate}`
       );
@@ -1825,20 +1951,46 @@ export default function App() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
-                      <div className="text-slate-600 min-w-0 flex-1 break-words">
+                      <div className="text-slate-600 min-w-0 flex-1 break-words flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         {activePlan ? (
-                          <span>
-                            計畫：
-                            <strong className="text-slate-900 break-words">
-                              {activePlan.phase_name}
-                            </strong>
-                            <span className="num text-slate-400 ml-1.5 whitespace-nowrap">
-                              ({activePlan.start_date} ～ {activePlan.end_date})
+                          <>
+                            <span>
+                              計畫：
+                              <strong className="text-slate-900 break-words">
+                                {activePlan.phase_name}
+                              </strong>
+                              <span className="num text-slate-400 ml-1.5 whitespace-nowrap">
+                                ({activePlan.start_date} ～ {activePlan.end_date})
+                              </span>
                             </span>
-                          </span>
+                            {submittingKey === `daily_plan_${selectedDate}` ? (
+                              <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                同步記憶中...
+                              </span>
+                            ) : pendingMarkers.planDates.has(selectedDate) ? (
+                              <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                待重新授權同步
+                              </span>
+                            ) : selectedDaySummary?.plan_id ===
+                              activePlan.plan_id ? (
+                              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                已記憶
+                              </span>
+                            ) : null}
+                          </>
                         ) : needsPlanSelection ? (
                           <span className="font-semibold text-amber-800">
                             此日有 {matchingPlans.length} 個重疊計畫，請選擇執行目標
+                          </span>
+                        ) : selectedDaySummary?.plan_name ? (
+                          <span className="text-slate-700">
+                            歷史紀錄計畫：
+                            <strong className="text-slate-900">
+                              {selectedDaySummary.plan_name}
+                            </strong>
+                            <span className="text-slate-400 ml-1">
+                              （原計畫已移除）
+                            </span>
                           </span>
                         ) : (
                           <span className="text-slate-500">
@@ -2037,7 +2189,7 @@ export default function App() {
                 logs={data.logs}
                 summaries={data.summaries}
                 plans={data.plans}
-                selectedPlanByDate={selectedPlanByDate}
+                selectedPlanByDate={effectiveSelectedPlanByDate}
               />
             ) : (
               <PlansView

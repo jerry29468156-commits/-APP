@@ -95,6 +95,16 @@ export const TrendsView: React.FC<TrendsViewProps> = ({
     return map;
   }, [summaries]);
 
+  const summaryPlanNameByDate = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of summaries) {
+      if (s.plan_name) {
+        map.set(s.date, s.plan_name);
+      }
+    }
+    return map;
+  }, [summaries]);
+
   const dateRangeValid =
     isValidDateStr(startDate) && isValidDateStr(endDate) && startDate <= endDate;
 
@@ -117,6 +127,8 @@ export const TrendsView: React.FC<TrendsViewProps> = ({
         date: d,
         value,
         plan: resolved.activePlan,
+        recordedPlanName:
+          resolved.activePlan?.phase_name || summaryPlanNameByDate.get(d) || '',
         needsSelection: resolved.needsSelection,
       };
     });
@@ -129,6 +141,7 @@ export const TrendsView: React.FC<TrendsViewProps> = ({
     logsByDate,
     plans,
     selectedPlanByDate,
+    summaryPlanNameByDate,
   ]);
 
   const hasUnselectedOverlapsInRange = useMemo(
@@ -470,11 +483,11 @@ export const TrendsView: React.FC<TrendsViewProps> = ({
                     ? `${formatNum(activePoint.value, true)} ${meta.unit}`
                     : '未紀錄（斷線）'}
                 </span>
-                {activePoint.plan && (
+                {activePoint.recordedPlanName && (
                   <>
                     <span className="text-slate-400">·</span>
                     <span className="text-emerald-300">
-                      {activePoint.plan.phase_name}
+                      {activePoint.recordedPlanName}
                     </span>
                   </>
                 )}

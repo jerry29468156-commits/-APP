@@ -402,20 +402,32 @@ export function resolvePlanForDate(
   needsSelection: boolean;
 } {
   const matchingPlans = getMatchingPlansForDate(plans, dateStr);
+  const chosenId = selectedPlanByDate[dateStr];
+
+  if (chosenId) {
+    const matchedChosen =
+      matchingPlans.find((p) => p.plan_id === chosenId) ??
+      plans.find((p) => p.plan_id === chosenId) ??
+      null;
+    if (matchedChosen) {
+      return {
+        activePlan: matchedChosen,
+        matchingPlans,
+        needsSelection: false,
+      };
+    }
+  }
+
   if (matchingPlans.length === 0) {
     return { activePlan: null, matchingPlans, needsSelection: false };
   }
   if (matchingPlans.length === 1) {
     return { activePlan: matchingPlans[0], matchingPlans, needsSelection: false };
   }
-  const chosenId = selectedPlanByDate[dateStr];
-  const chosen = chosenId
-    ? matchingPlans.find((p) => p.plan_id === chosenId) ?? null
-    : null;
   return {
-    activePlan: chosen,
+    activePlan: null,
     matchingPlans,
-    needsSelection: chosen === null,
+    needsSelection: true,
   };
 }
 

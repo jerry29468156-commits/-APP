@@ -93,6 +93,17 @@ export const DAILY_SUMMARY_HEADERS = [
   'total_protein',
   'total_carbs',
   'total_fat',
+  'plan_id',
+  'plan_name',
+] as const;
+
+export const DAILY_SUMMARY_LEGACY_6_HEADERS = [
+  'date',
+  'morning_weight',
+  'total_kcal',
+  'total_protein',
+  'total_carbs',
+  'total_fat',
 ] as const;
 
 export function getConfiguredSpreadsheetId(): string {
@@ -192,6 +203,8 @@ export interface DailySummaryRow {
   total_protein: number | null;
   total_carbs: number | null;
   total_fat: number | null;
+  plan_id: string;
+  plan_name: string;
 }
 
 export interface InvalidDateRowWarning {
@@ -238,6 +251,7 @@ export type PendingWriteOp =
       kind: 'add_log';
       label: string;
       entry: DailyLogEntry;
+      planSnapshot?: { plan_id: string; plan_name: string } | null;
     }
   | {
       id: string;
@@ -263,6 +277,16 @@ export type PendingWriteOp =
       date: string;
       weight: number;
       originalWeight: number | null;
+      planSnapshot?: { plan_id: string; plan_name: string } | null;
+    }
+  | {
+      id: string;
+      createdAt: number;
+      kind: 'upsert_daily_plan';
+      label: string;
+      date: string;
+      planId: string;
+      planName: string;
     }
   | {
       id: string;
